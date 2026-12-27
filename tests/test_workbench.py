@@ -30,6 +30,49 @@ class ExperimentTests(unittest.TestCase):
         self.call("new", key, "--title", "Trial", *args, "--apply")
         return self.root / "experiments" / key / "README.md"
 
+    def test_inspect_empty_and_existing_projects_is_read_only(self):
+        self.call("inspect")
+        self.assertEqual([], list(self.root.iterdir()))
+        files = ["README.md", "src/search.py", "results/dev/v1/result.txt",
+                 "results/dev/v2/result.txt", "results/report.json", "data/sample.txt",
+                 ".env", ".agents/skills/anything", "repo/.git/config"]
+        for name in files:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("private content")
+        (self.root / "alias").symlink_to(self.root / "results")
+        def state():
+            return {p: (p.stat().st_mtime_ns, p.stat().st_size) for p in self.root.rglob("*")}
+        before = state()
+        view = self.call("inspect").stdout
+        for name in ("README.md", "src/search.py", "results/dev/v1/", "results/dev/v2/",
+                     "results/report.json"):
+            self.assertIn(name, view)
+        for hidden in ("private content", "alias", ".env", ".agents", ".git", "sample.txt"):
+            self.assertNotIn(hidden, view)
+        self.call("inspect", "--apply", error="unrecognized arguments")
+        self.assertEqual(before, state())
+
+    def test_inspect_finds_module_records_without_importing_history(self):
+        folder = self.root / "search/experiments"
+        folder.mkdir(parents=True)
+        table = folder / "README.md"
+        table.write_text("notes")
+        (folder / "v3").mkdir()
+        view = self.call("inspect").stdout
+        self.assertIn("search/experiments/README.md", view)
+        self.assertIn("search/experiments/v3/", view)
+        self.assertEqual("notes", table.read_text())
+        self.assertFalse((self.root / "experiments").exists())
+        self.assertFalse((self.root / "search/workspace").exists())
+
+    def test_inspect_limits_large_listings(self):
+        for i in range(150):
+            (self.root / str(i)).touch()
+        view = self.call("inspect").stdout
+        self.assertIn("Inventory limited", view)
+        self.assertEqual(sum(line.isdigit() for line in view.splitlines()), 100)
+
     def test_copies_are_independent(self):
         original = self.root / "src/search.py"
         original.parent.mkdir()

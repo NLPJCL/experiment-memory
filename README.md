@@ -2,6 +2,30 @@
 
 **用 Codex 做个人实验。正式代码留在原处，每版在独立副本里改。换个对话，读一张总表就能接着做。**
 
+## 安装后，先看你的项目
+
+在目标项目里把这段话发给 Codex。新项目和已经跑过多轮的项目都可以用。
+
+```text
+请把这个 Skill 安装到当前项目：
+https://github.com/NLPJCL/experiment-workbench/tree/main/skills/experiment-workbench
+安装后请直接阅读刚安装的 SKILL.md，按首次接手流程只读检查项目。
+告诉我现有版本和结果在哪里、建议保留和新增哪些文件。
+先给我看目录方案，问我执行、调整，还是到此结束。确认前不要改项目文件。
+```
+
+如果已经安装，直接说 `$experiment-workbench 看看这个项目怎么整理，先给方案。`
+
+| 你的项目 | Codex 会先做什么 |
+|---|---|
+| 刚开始 | 找到正式入口，列出第一版要复制的文件和存放位置 |
+| 已跑过多轮 | 对照代码、配置和报告，整理历史版本与每轮结果的对应关系 |
+| 已有实验总表 | 沿用原有目录和编号，核对最近进度 |
+
+例如，已有 `results/v1/` 和 `results/v2/` 时，先确认它们是两版代码还是同一版的两次运行。若确实是两版，建议保留原文件，在 `experiments/` 补两份记录和一张总表。下一次试改从 `workspace/v3/` 开始。找不到的历史快照会标为缺失。
+
+**你可以选择按方案执行、调整方案或到此结束。** 只安装文件不会自动运行检查，使用上面的安装请求就会在同一轮看到方案。
+
 ## 文件怎么放？
 
 假设你在做笔记搜索。v1 保留原来的搜索逻辑，v2 尝试忽略大小写。
@@ -63,15 +87,6 @@ Codex 先读 `experiments/README.md`。这个例子的总表只有两行。
 ```text
 search/    →  experiments/ + workspace/    搜索模块的 v1、v2
 ranking/   →  experiments/ + workspace/    排序模块的 v1
-```
-
-## 安装
-
-把下面这段话发给 Codex，安装后在项目里打开新对话。无需额外配置。
-
-```text
-请安装这个 Skill：
-https://github.com/NLPJCL/experiment-workbench/tree/main/skills/experiment-workbench
 ```
 
 本地脚本使用 Python 3.9+ 标准库。换机器时需带上要复用的快照，外部数据和运行环境需另行准备。

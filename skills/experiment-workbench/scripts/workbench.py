@@ -184,10 +184,46 @@ def atomic_text(dest, page):
         tmp.unlink(missing_ok=True)
 
 
+def inspect_project(root):
+    """List bounded path hints only. Version identity needs a human or agent review."""
+    hints = {"experiments", "workspace", "results", "runs", "reports", "outputs",
+             "eval", "logs", "configs", "src", "scripts", "tests"}
+    skip = {"node_modules", "venv", "__pycache__", "dist", "build", "data", "datasets",
+            "checkpoints", "models", "images"}
+    pending = [(root, 0)]
+    remaining = 100
+    print("Read-only inventory (names only, up to 100 entries)")
+    while pending and remaining:
+        folder, depth = pending.pop(0)
+        try:
+            with os.scandir(folder) as entries:
+                visible = []
+                for entry in entries:
+                    if entry.name.startswith(".") or entry.is_symlink() or not entry.name.isprintable():
+                        continue
+                    visible.append((entry.name, entry.is_dir(follow_symlinks=False)))
+                    if len(visible) > remaining:
+                        break
+        except PermissionError:
+            print("Skipped inaccessible folder:", folder.relative_to(root))
+            continue
+        for name, directory in sorted(visible)[:remaining]:
+            child = folder / name
+            print(child.relative_to(root).as_posix() + ("/" if directory else ""))
+            remaining -= 1
+            if not directory or depth >= 2 or name.casefold() in skip:
+                continue
+            if depth == 0 or name.casefold() in hints or folder.name.casefold() in hints:
+                pending.append((child, depth + 1))
+    if not remaining:
+        print("Inventory limited. Inspect the relevant module separately.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path, help="Existing project root")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("inspect", help="List project structure without writing files")
     create = commands.add_parser("new", help="Copy source files into a new experiment")
     create.add_argument("id")
     create.add_argument("--title", required=True)
@@ -204,7 +240,9 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve(strict=True)
     require(root.is_dir(), "Project root must be a directory")
-    if args.command == "new":
+    if args.command == "inspect":
+        inspect_project(root)
+    elif args.command == "new":
         new(root, args)
     elif args.command == "snapshot":
         snapshot(root, args)
