@@ -1,4 +1,4 @@
 interface:
-  display_name: "Experiment Workbench · 实验管理"
-  short_description: "通过简短问答适配项目结构，管理实验卡、对照、版本、证据与离线看板"
-  default_prompt: "使用 $experiment-workbench 了解这个项目，先问缺失的关键信息，给我一份实验管理结构预览。"
+  display_name: "Experiment Workbench · 个人实验管理"
+  short_description: "每版独立试改，每次保存快照，换个对话从实验总表接着做"
+  default_prompt: "用 $experiment-workbench 看看上次的实验做到哪了，哪些改动还没合入，下一步做什么？"

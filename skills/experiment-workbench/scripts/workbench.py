@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import sys
 import tempfile
 
@@ -198,6 +200,164 @@ def collect(root, cfg):
     return cards
 
 
+def create_files(folder, work, content, subdirs, sources, args):
+    for target in (folder, work):
+        if target:
+            require(not target.exists(), f"Refusing to replace {target}")
+    print(folder / "README.md")
+    if work:
+        print(work, subdirs)
+    for relative, source in sources.items():
+        print(source, "->", work / "code" / relative)
+    if not args.apply:
+        print("Preview only", file=sys.stderr)
+        return
+    if work:
+        work.mkdir(parents=True)
+        if sources:
+            # Keep local copies and outputs out of Git without changing project rules.
+            with (work / ".gitignore").open("x", encoding="utf-8") as ignore:
+                ignore.write("*\n")
+        for sub in subdirs:
+            (work / sub).mkdir()
+        for relative, source in sources.items():
+            dest = work / "code" / relative
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as src, dest.open("xb") as out:
+                shutil.copyfileobj(src, out)
+            shutil.copymode(source, dest)
+    # Record a new experiment only once all inputs have been copied.
+    folder.mkdir(parents=True)
+    with (folder / "README.md").open("x", encoding="utf-8") as stream:
+        stream.write(content)
+
+
+INDEX_START = "<!-- experiment-workbench:index -->"
+INDEX_END = "<!-- /experiment-workbench:index -->"
+VERSION = re.compile(r"v[1-9][0-9]{0,8}")
+
+
+def personal_index(root, apply, *, validate_only=False):
+    """Regenerate only our table. Each record remains the source of truth."""
+    dest = safe(root, "experiments/README.md")
+    require(dest.parent.is_dir(), "No experiments directory")
+    original = dest.read_text(encoding="utf-8") if dest.exists() else "# 实验总表\n"
+    rows = [INDEX_START, "| 版本 | 实验 | 基于 | 结果 | 状态 |",
+            "|---|---|---|---|---|"]
+    versions = [p.name for p in dest.parent.iterdir() if VERSION.fullmatch(p.name)]
+    for key in sorted(versions, key=lambda v: int(v[1:]), reverse=True):
+        record = safe(root, f"experiments/{key}/README.md")
+        if not record.is_file():
+            continue
+        body = record.read_text(encoding="utf-8")
+        title = body.partition("\n")[0].lstrip("# ").removeprefix(key + " · ")
+        fields = dict(re.findall(r"^- (基于|结果|状态)：(.*)$", body, re.M))
+        values = [title] + [fields.get(k, "—") for k in ("基于", "结果", "状态")]
+        cells = " | ".join(html.escape(v).replace("|", "&#124;") for v in values)
+        rows.append(f"| [{key}]({key}/README.md) | {cells} |")
+    table = "\n".join(rows + [INDEX_END])
+    if INDEX_START in original or INDEX_END in original:
+        require(original.count(INDEX_START) == original.count(INDEX_END) == 1 and
+                original.index(INDEX_START) < original.index(INDEX_END), "Invalid index markers")
+        data = original.partition(INDEX_START)[0] + table + original.partition(INDEX_END)[2]
+    else:
+        data = original + "\n\n" + table + "\n"
+    if validate_only:
+        return
+    if not apply:
+        print(data)
+        return
+    if data != original:
+        require(not dest.exists() or dest.read_text(encoding="utf-8") == original,
+                "Index changed. Reread the records and refresh the index again.")
+        atomic_text(dest, data)
+    print(dest)
+
+
+def private_name(name):
+    return name.casefold() in {".git", ".env"} or name.casefold().startswith(".env.")
+
+
+def snapshot(root, args):
+    """Prepare one run from the current copy. Never execute the user's command."""
+    key = args.id
+    require(VERSION.fullmatch(key), "Invalid version")
+    require(safe(root, f"experiments/{key}/README.md").is_file(), "Missing experiment record")
+    code = safe(root, f"workspace/{key}/code")
+    runs = safe(root, f"workspace/{key}/runs")
+    require(code.is_dir() and runs.is_dir(), "Missing workspace")
+    numbers = [int(p.name) for p in runs.iterdir() if re.fullmatch(r"[0-9]{1,12}", p.name)]
+    dest = runs / f"{max(numbers, default=0) + 1:02d}"
+    require(not dest.exists() and not dest.is_symlink(), f"Run already exists: {dest}")
+    for path in code.rglob("*"):
+        require(not path.is_symlink() and (path.is_file() or path.is_dir()),
+                f"Linked or special file in code: {path}")
+        require(not private_name(path.name),
+                f"Remove private files from code before taking a snapshot: {path}")
+    # Run a disposable copy so generated files cannot alter the snapshot or live code.
+    command = """#!/bin/sh
+set -eu
+RUN_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
+export RUN_DIR
+mkdir "$RUN_DIR/tmp"
+cp -R "$RUN_DIR/snapshot" "$RUN_DIR/tmp/code"
+cd "$RUN_DIR/tmp/code"
+export TMPDIR="$RUN_DIR/tmp"
+exec """ + shlex.join(args.argv) + ' >"$RUN_DIR/logs/output.log" 2>&1\n'
+    print(dest)
+    if not args.apply:
+        print("Preview only", file=sys.stderr)
+        return
+    dest.mkdir()
+    shutil.copytree(code, dest / "snapshot", symlinks=True)
+    for sub in ("logs", "results"):
+        (dest / sub).mkdir()
+    (dest / "command.sh").write_text(command, encoding="utf-8")
+
+
+def personal(root, args):
+    """Start an isolated experiment without a project profile."""
+    key = identifier(args.id)
+    require(not args.module and VERSION.fullmatch(key), "Use a version ID such as v1")
+    require(args.copy, "Specify each input file with --copy")
+    title = text(args.title, "title").strip()
+    require(len(title.splitlines()) == 1, "Use a single-line title")
+    base = root
+    origin = "正式文件"
+    require(not args.from_run or args.parent, "--from-run requires --parent")
+    if args.parent:
+        origin = identifier(args.parent)
+        require(VERSION.fullmatch(origin), "Invalid parent version")
+        source = "code"
+        if args.from_run:
+            require(re.fullmatch(r"[0-9]{2,12}", args.from_run), "Invalid run ID")
+            source = f"runs/{args.from_run}/snapshot"
+        base = safe(root, f"workspace/{origin}/{source}")
+        require(base.is_dir() and safe(root, f"experiments/{origin}/README.md").is_file(),
+                f"Missing parent record or code: {origin}")
+        if args.from_run:
+            origin += "/" + args.from_run
+    sources = {}
+    for name in args.copy:
+        src = safe(base, name)
+        require(not any(private_name(part) for part in name.split("/")), "Refusing private files")
+        require(name.split("/")[0].casefold() not in {"experiments", "workspace"},
+                f"Use --parent for an experiment: {name}")
+        require(src.is_file(), f"Expected a source file: {name}")
+        sources[name] = src
+    folder = safe(root, f"experiments/{key}")
+    work = safe(root, f"workspace/{key}")
+    content = (f"# {key} · {title}\n\n"
+               f"- 基于：{origin}\n- 改动：已复制文件，尚未修改\n"
+               f"- 结果：未运行\n- 状态：准备中\n- 下一步：在 `workspace/{key}/code/` 中修改并验证\n"
+               f"- 运行记录：`workspace/{key}/runs/`\n")
+    if safe(root, "experiments").exists():
+        personal_index(root, False, validate_only=True)
+    create_files(folder, work, content, ["code", "runs"], sources, args)
+    if args.apply:
+        personal_index(root, True)
+
+
 def new(root, cfg, cards, args):
     modules = cfg["modules"]
     name = args.module or (next(iter(modules)) if len(modules) == 1 else None)
@@ -210,9 +370,6 @@ def new(root, cfg, cards, args):
     require(not parent or parent in cards, f"Missing parent: {parent}")
     folder = safe(root, spec["cards"] + "/" + key)
     work = safe(root, spec["workspace"] + "/" + key) if spec.get("workspace") else None
-    for target in (folder, work):
-        if target:
-            require(not target.exists(), f"Refusing to replace {target}")
     card = dict(schema="workbench/v1", title=args.title.strip(), parent=parent, status="draft",
                 hypothesis="", criterion="", runs=[], finding="", deviation="", evidence=[],
                 decisions=[], next="")
@@ -222,19 +379,7 @@ def new(root, cfg, cards, args):
     body = body.replace("{{workspace}}", work.relative_to(root).as_posix() if work else "—")
     header = json.dumps(card, ensure_ascii=False, indent=2)
     content = "<!-- experiment-workbench:v1 -->\n```json\n" + header + "\n```\n\n" + body
-    print(folder / "README.md")
-    if work:
-        print(work, cfg.get("workdirs", []))
-    if not args.apply:
-        print("Preview only", file=sys.stderr)
-        return
-    folder.mkdir(parents=True)
-    with (folder / "README.md").open("x", encoding="utf-8") as stream:
-        stream.write(content)
-    if work:
-        work.mkdir(parents=True)
-        for sub in cfg.get("workdirs", []):
-            (work / sub).mkdir()
+    create_files(folder, work, content, cfg.get("workdirs", []), {}, args)
 
 
 def render(root, cfg, cards, apply):
@@ -256,6 +401,10 @@ def render(root, cfg, cards, apply):
     template = (ASSETS / "dashboard.html").read_text(encoding="utf-8")
     page = MARKER + "\n" + template.replace("__DATA__", payload)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    atomic_text(dest, page)
+
+
+def atomic_text(dest, page):
     with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
         tmp = Path(f.name)
     try:
@@ -280,9 +429,16 @@ def main():
     create.add_argument("--module")
     create.add_argument("--title", required=True)
     create.add_argument("--parent", default="")
+    create.add_argument("--copy", action="append", metavar="FILE",
+                        help="Personal mode: copy a relative source file (repeat for more files)")
+    create.add_argument("--from-run", help="Copy from a numbered snapshot of --parent")
+    overview = commands.add_parser("index", help="Refresh the personal experiment table")
+    snap = commands.add_parser("snapshot", help="Save the code and command without launching it")
+    snap.add_argument("id")
+    snap.add_argument("argv", nargs="+", help="Command after --")
     commands.add_parser("check")
     board = commands.add_parser("render", help="Preview or write an offline dashboard")
-    for sub in (init, create, board):
+    for sub in (init, create, board, overview, snap):
         sub.add_argument("--apply", action="store_true", help="Write files (default is preview)")
     args = parser.parse_args()
     root = args.root.resolve(strict=True)
@@ -290,7 +446,20 @@ def main():
     if args.command == "init":
         setup(root, args)
         return
-    cfg = decode(safe(root, PROFILE).read_text(encoding="utf-8"))
+    profile = safe(root, PROFILE)
+    if args.command in ("index", "snapshot"):
+        require(not profile.exists(), "Personal command unavailable with an existing project profile")
+        if args.command == "index":
+            personal_index(root, args.apply)
+        else:
+            snapshot(root, args)
+        return
+    if args.command == "new":
+        if not profile.exists():
+            personal(root, args)
+            return
+        require(not args.copy and not args.from_run, "Use the existing project profile without --copy/--from-run")
+    cfg = decode(profile.read_text(encoding="utf-8"))
     validate_profile(root, cfg)
     cards = collect(root, cfg)
     print(f"OK: {len(cards)} cards, {sum(len(c['runs']) for c in cards.values())} runs")

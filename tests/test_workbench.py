@@ -43,6 +43,137 @@ class ExperimentTests(unittest.TestCase):
         self.call("new", key, "--title", "Trial", *args, "--apply")
         return self.root / "experiments" / key / "README.md"
 
+    def test_personal_copies_are_independent(self):
+        original = self.root / "src/search.py"
+        original.parent.mkdir()
+        original.write_text("original")
+        config = self.root / "settings.toml"
+        config.write_text("limit = 8")
+        args = ("--title", "Search", "--copy", "src/search.py", "--copy", "settings.toml")
+        self.call("new", "v1", *args)
+        self.assertEqual({"src", "settings.toml"}, {p.name for p in self.root.iterdir()})
+        self.call("new", "v1", *args, "--apply")
+        self.assertFalse((self.root / CONFIG).exists())
+        work = self.root / "workspace"
+        first = work / "v1/code/src/search.py"
+        self.assertFalse(first.samefile(original))
+        first.write_text("first")
+        self.call("new", "v2", *args, "--parent", "v1", "--apply")
+        second = work / "v2/code/src/search.py"
+        self.assertEqual("first", second.read_text())
+        self.assertEqual(config.read_bytes(), (work / "v2/code/settings.toml").read_bytes())
+        self.assertEqual([], list((work / "v2/runs").iterdir()))
+        record = self.root / "experiments/v2/README.md"
+        self.assertTrue(record.is_file())
+        second.write_text("second")
+        self.call("new", "v2", *args, "--apply", error="Refusing")
+        self.assertEqual("first", first.read_text())
+        self.assertEqual("second", second.read_text())
+        self.assertEqual("original", original.read_text())
+
+    def test_personal_rejects_unsafe_or_missing_inputs_before_writing(self):
+        (self.root / "a.py").write_text("source")
+        (self.root / "alias").symlink_to(self.root / "a.py")
+        for name, error in (("missing.py", "Expected a source file"), ("alias", "Symlink"),
+                            ("../a", "Unsafe"), (".git/config", "Unsafe")):
+            self.call("new", "v1", "--title", "Search", "--copy", "a.py",
+                      "--copy", name, "--apply", error=error)
+        self.call("new", "v2", "--title", "Search", "--parent", "v1", "--copy", "a.py",
+                  "--apply", error="Missing parent")
+        self.assertFalse((self.root / "workspace").exists())
+        self.assertFalse((self.root / "experiments").exists())
+
+    def test_personal_does_not_override_a_profile(self):
+        self.init()
+        self.call("new", "v1", "--title", "Search", "--copy", "a.py",
+                  "--apply", error="existing project profile")
+        self.assertFalse((self.root / "workspace").exists())
+
+    def test_personal_index_preserves_notes_and_orders_versions(self):
+        (self.root / "app.py").write_text("base")
+        self.create("v2", "--copy", "app.py")
+        table = self.root / "experiments/README.md"
+        table.write_text("My own notes\n" + table.read_text() + "\nEnd of notes\n")
+        self.create("v10", "--parent", "v2", "--copy", "app.py")
+        note = self.root / "experiments/v10/README.md"
+        note.write_text(note.read_text().replace("未运行", "11 | 12").replace("准备中", "待确认"))
+        old = table.read_bytes()
+        self.call("index")
+        self.assertEqual(old, table.read_bytes())
+        self.call("index", "--apply")
+        data = table.read_text()
+        self.assertLess(data.index("[v10]"), data.index("[v2]"))
+        self.assertIn("11 &#124; 12", data)
+        self.assertIn("待确认", data)
+        self.assertTrue(data.startswith("My own notes\n") and data.endswith("End of notes\n"))
+        self.call("index", "--apply")
+        self.assertEqual(data, table.read_text())
+
+    def test_can_recover_a_run_without_touching_later_edits(self):
+        (self.root / "a.py").write_text(
+            "import os, sys, pathlib\nprint(sys.argv[1])\n"
+            "pathlib.Path('temp').touch()\n"
+            "(pathlib.Path(os.environ['RUN_DIR'])/'results'/'test').write_text('ok')\n")
+        (self.root / "config.txt").write_text("old")
+        self.create("v1", "--copy", "a.py", "--copy", "config.txt")
+        work = self.root / "workspace/v1"
+        args = ("v1", "--", sys.executable, "-B", "a.py", "hello $USER")
+        self.call("snapshot", *args)
+        self.assertFalse(list((work / "runs").iterdir()))
+        self.call("snapshot", "--apply", *args)
+        run = work / "runs/01"
+        self.assertFalse((run / "tmp").exists())
+        (work / "code/config.txt").write_text("new")
+        self.call("snapshot", "--apply", *args)
+        self.assertEqual((work / "runs/02/snapshot/config.txt").read_text(), "new")
+        subprocess.run(["sh", str(run / "command.sh")], check=True)
+        self.assertEqual((run / "logs/output.log").read_text().strip(), "hello $USER")
+        self.assertEqual((run / "results/test").read_text(), "ok")
+        self.assertFalse((run / "snapshot/temp").exists())
+        self.assertFalse((work / "code/temp").exists())
+        self.assertNotEqual(0, subprocess.run(["sh", str(run / "command.sh")],
+                                             capture_output=True).returncode)
+        self.create("v2", "--parent", "v1", "--from-run", "01", "--copy", "config.txt")
+        self.assertEqual((self.root / "workspace/v2/code/config.txt").read_text(), "old")
+        self.assertEqual((work / "code/config.txt").read_text(), "new")
+
+    def test_personal_module_roots_do_not_share_versions(self):
+        base = self.root
+        for module in ("search", "ranking"):
+            self.root = base / module
+            self.root.mkdir()
+            (self.root / "a.py").write_text(module)
+            self.create("v1", "--copy", "a.py")
+            self.call("snapshot", "--apply", "v1", "--", "echo", "hello")
+        for module in ("search", "ranking"):
+            self.assertEqual((base / module / "workspace/v1/runs/01/snapshot/a.py").read_text(), module)
+            self.assertTrue((base / module / "experiments/README.md").exists())
+        self.assertFalse((base / "experiments").exists())
+
+    def test_personal_invalid_table_does_not_leave_partial_version(self):
+        (self.root / "a.py").touch()
+        self.create("v1", "--copy", "a.py")
+        path = self.root / "experiments/README.md"
+        saved = path.read_text().split("<!-- /experiment-workbench:index -->")[0]
+        path.write_text(saved)
+        self.call("new", "v2", "--title", "Search", "--copy", "a.py",
+                  "--apply", error="Invalid index markers")
+        self.assertEqual(saved, path.read_text())
+        self.assertFalse((self.root / "workspace/v2").exists())
+        self.assertFalse((self.root / "experiments/v2").exists())
+
+    def test_snapshot_rejects_links_and_env_files(self):
+        (self.root / "a.py").touch()
+        self.create("v1", "--copy", "a.py")
+        work = self.root / "workspace/v1"
+        link = work / "code/link"
+        link.symlink_to(self.root)
+        self.call("snapshot", "--apply", "v1", "--", "echo", "test", error="Linked")
+        link.unlink()
+        (work / "code/.env").touch()
+        self.call("snapshot", "--apply", "v1", "--", "echo", "test", error="private files")
+        self.assertFalse(list((work / "runs").iterdir()))
+
     def test_preview_and_repeated_init(self):
         cfg = self.call("init", "--template", "solo").stdout
         self.assertFalse(list(self.root.iterdir()))
