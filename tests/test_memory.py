@@ -5,8 +5,8 @@ import sys
 import tempfile
 import unittest
 
-SKILL = Path(__file__).resolve().parents[1] / "skills/experiment-workbench"
-TOOL = SKILL / "scripts/workbench.py"
+SKILL = Path(__file__).resolve().parents[1] / "skills/experiment-memory"
+TOOL = SKILL / "scripts/memory.py"
 
 
 class ExperimentTests(unittest.TestCase):
@@ -173,11 +173,26 @@ class ExperimentTests(unittest.TestCase):
             self.assertTrue((base / module / "experiments/README.md").exists())
         self.assertFalse((base / "experiments").exists())
 
+    def test_refresh_after_rename_preserves_notes_and_one_table(self):
+        (self.root / "a.py").touch()
+        self.create("v1", "--copy", "a.py")
+        path = self.root / "experiments/README.md"
+        expected = "before\n" + path.read_text() + "after\n"
+        previous = expected.replace("experiment-memory:index", "experiment-workbench:index")
+        path.write_text(previous)
+        self.call("index")
+        self.assertEqual(path.read_text(), previous)
+        self.call("index", "--apply")
+        self.assertEqual(path.read_text(), expected)
+        path.write_text(previous + expected)
+        self.call("index", "--apply", error="Conflicting index markers")
+        self.assertEqual(path.read_text(), previous + expected)
+
     def test_invalid_table_does_not_leave_partial_version(self):
         (self.root / "a.py").touch()
         self.create("v1", "--copy", "a.py")
         path = self.root / "experiments/README.md"
-        saved = path.read_text().split("<!-- /experiment-workbench:index -->")[0]
+        saved = path.read_text().split("<!-- /experiment-memory:index -->")[0]
         path.write_text(saved)
         self.call("new", "v2", "--title", "Search", "--copy", "a.py",
                   "--apply", error="Invalid index markers")

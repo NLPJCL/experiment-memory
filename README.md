@@ -1,6 +1,8 @@
-# Experiment Workbench
+# Experiment Memory
 
-**用 Codex 做个人实验。正式代码留在原处，每版在独立副本里改。换个对话，读一张总表就能接着做。**
+**让你的 AI Agent 拥有实验记忆。**
+
+用 Codex 做个人实验，每版在独立副本里改，正式代码留在原处。换个对话，读一张总表就能接着做。
 
 ## 安装后，先看你的项目
 
@@ -8,13 +10,13 @@
 
 ```text
 请把这个 Skill 安装到当前项目：
-https://github.com/NLPJCL/experiment-workbench/tree/main/skills/experiment-workbench
+https://github.com/NLPJCL/experiment-memory/tree/main/skills/experiment-memory
 安装后请直接阅读刚安装的 SKILL.md，按首次接手流程只读检查项目。
 告诉我现有版本和结果在哪里、建议保留和新增哪些文件。
 先给我看目录方案，问我执行、调整，还是到此结束。确认前不要改项目文件。
 ```
 
-如果已经安装，直接说 `$experiment-workbench 看看这个项目怎么整理，先给方案。`
+如果已经安装，直接说 `$experiment-memory 看看这个项目怎么整理，先给方案。`
 
 | 你的项目 | Codex 会先做什么 |
 |---|---|
@@ -57,14 +59,14 @@ my-project/
 **第一次**，在项目里告诉 Codex 你的想法。
 
 ```text
-$experiment-workbench 把当前搜索逻辑作为 v1 跑测试。
+$experiment-memory 把当前搜索逻辑作为 v1 跑测试。
 基于 v1 开 v2，试试忽略大小写。遇到失败就修复后复测，先别动正式文件。
 ```
 
 **第二次**，新开对话，只问一句。
 
 ```text
-$experiment-workbench 上次做到哪了？v2 可以合入吗？
+$experiment-memory 上次做到哪了？v2 可以合入吗？
 ```
 
 Codex 先读 `experiments/README.md`。这个例子的总表只有两行。
@@ -91,4 +93,4 @@ ranking/   →  experiments/ + workspace/    排序模块的 v1
 
 本地脚本使用 Python 3.9+ 标准库。换机器时需带上要复用的快照，外部数据和运行环境需另行准备。
 
-[Skill 说明](skills/experiment-workbench/SKILL.md) · [MIT 许可证](LICENSE)
+[Skill 说明](skills/experiment-memory/SKILL.md) · [MIT 许可证](LICENSE)

@@ -9,8 +9,8 @@ import shutil
 import sys
 import tempfile
 
-INDEX_START = "<!-- experiment-workbench:index -->"
-INDEX_END = "<!-- /experiment-workbench:index -->"
+INDEX_START = "<!-- experiment-memory:index -->"
+INDEX_END = "<!-- /experiment-memory:index -->"
 VERSION = re.compile(r"v[1-9][0-9]{0,8}")
 
 
@@ -54,10 +54,16 @@ def refresh_index(root, apply, *, validate_only=False):
         cells = " | ".join(html.escape(v).replace("|", "&#124;") for v in values)
         rows.append(f"| [{key}]({key}/README.md) | {cells} |")
     table = "\n".join(rows + [INDEX_END])
-    if INDEX_START in original or INDEX_END in original:
-        require(original.count(INDEX_START) == original.count(INDEX_END) == 1 and
-                original.index(INDEX_START) < original.index(INDEX_END), "Invalid index markers")
-        data = original.partition(INDEX_START)[0] + table + original.partition(INDEX_END)[2]
+    # Refresh pre-rename indexes in place without duplicating their table.
+    start, end = INDEX_START, INDEX_END
+    previous = ("<!-- experiment-workbench:index -->", "<!-- /experiment-workbench:index -->")
+    if any(marker in original for marker in previous):
+        require(start not in original and end not in original, "Conflicting index markers")
+        start, end = previous
+    if start in original or end in original:
+        require(original.count(start) == original.count(end) == 1 and
+                original.index(start) < original.index(end), "Invalid index markers")
+        data = original.partition(start)[0] + table + original.partition(end)[2]
     else:
         data = original + "\n\n" + table + "\n"
     if validate_only:

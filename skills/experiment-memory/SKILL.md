@@ -1,10 +1,10 @@
 ---
-name: experiment-workbench
+name: experiment-memory
 description: 个人项目跨 Session 管理实验版本。安装后首次接手或整理已有多轮实验时，先查看目录并提出改造方案，确认后再执行。用于隔离试验、接手进度、比较版本、从某次运行继续和确认后合入。普通问答不建实验。
 license: MIT
 ---
 
-# 个人实验管理
+# Experiment Memory · 个人实验管理
 
 正式文件留在原处。单项目用项目根目录，多模块项目用本次改动所属模块的目录，各自独立编号。
 
@@ -17,7 +17,7 @@ workspace/v2/runs/01/       一次运行的快照、命令、日志和结果
 
 ## 安装后或首次接手
 
-在目标项目里先只读检查，明确区分已安装和已完成整理。根目录不明确就先问位置，别把 Skill 安装目录当项目。下文 `TOOL` 是本 Skill 的 `scripts/workbench.py` 绝对路径，`ROOT` 是项目或模块目录。
+在目标项目里先只读检查，明确区分已安装和已完成整理。根目录不明确就先问位置，别把 Skill 安装目录当项目。下文 `TOOL` 是本 Skill 的 `scripts/memory.py` 绝对路径，`ROOT` 是项目或模块目录。
 
 ```bash
 python3 "$TOOL" --root "$ROOT" inspect

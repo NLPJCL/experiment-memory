@@ -1,0 +1,4 @@
+interface:
+  display_name: "Experiment Memory · 个人实验管理"
+  short_description: "先看项目结构和历史实验，确认整理方案后，跨对话继续做实验"
+  default_prompt: "用 $experiment-memory 只读检查当前项目和已有实验，给出目录整理方案，再问我按方案执行、调整方案还是到此结束。"
