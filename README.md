@@ -67,7 +67,7 @@ ranking/   →  experiments/ + workspace/    排序模块的 v1
 
 ## 安装
 
-把下面这段话发给 Codex，安装后在项目里打开新对话。个人版无需填写配置表。
+把下面这段话发给 Codex，安装后在项目里打开新对话。无需额外配置。
 
 ```text
 请安装这个 Skill：
@@ -76,4 +76,4 @@ https://github.com/NLPJCL/experiment-workbench/tree/main/skills/experiment-workb
 
 本地脚本使用 Python 3.9+ 标准库。换机器时需带上要复用的快照，外部数据和运行环境需另行准备。
 
-[Skill 说明](skills/experiment-workbench/SKILL.md) · [操作示例](skills/experiment-workbench/references/personal.md) · [旧版项目](skills/experiment-workbench/references/operations.md) · [MIT 许可证](LICENSE)
+[Skill 说明](skills/experiment-workbench/SKILL.md) · [MIT 许可证](LICENSE)
